@@ -90,6 +90,16 @@ def main(argv=None) -> None:
     search.add_argument("--batches", type=int, default=16)
     search.add_argument("--no-evolution", action="store_true", help="evaluate only the initial search program")
     search.add_argument("--json", action="store_true")
+    quantum = subcommands.add_parser(
+        "quantum", help="route a scientific/real problem to a verified quantum plan")
+    quantum.add_argument("problem", help="natural-language problem statement")
+    quantum.add_argument("--template", help="force a known template key")
+    quantum.add_argument("--n-bits", type=int, dest="n_bits")
+    quantum.add_argument("--marked", type=int)
+    quantum.add_argument("--secret", type=int)
+    quantum.add_argument("--discover", action="store_true",
+                         help="run the two-phase discovery loop on the frozen spec")
+    quantum.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
     if args.command == "audit":
@@ -112,10 +122,43 @@ def main(argv=None) -> None:
             print(json.dumps(_search_data(result), indent=2))
         else:
             _print(result)
+    elif args.command == "quantum":
+        _quantum_plan(args)
     else:
         demo_increment()
         demo_opportunity()
         demo_reject()
+
+
+def _quantum_plan(args) -> None:
+    """Route a problem to a frozen spec and, if supported, dispatch discovery."""
+    from .qproblem import plan_from_problem
+
+    params = {}
+    if args.n_bits is not None:
+        params["n_bits"] = args.n_bits
+    if args.marked is not None:
+        params["marked"] = args.marked
+    if args.secret is not None:
+        params["secret"] = args.secret
+    plan = plan_from_problem(args.problem, template=args.template, params=params)
+    print(f"problem: {args.problem}")
+    print(f"mode: {plan.mode}")
+    for note in plan.notes:
+        print(f"  {note}")
+    if plan.mode == "unsupported":
+        raise SystemExit(2)
+    if plan.anchor is not None:
+        print(f"literature: {plan.anchor.algorithm} | {plan.anchor.status} | {plan.anchor.source}")
+    if plan.spec is not None and args.discover:
+        from .qsearch import run_quantum_discovery, proposer_for_spec
+        out = run_quantum_discovery(
+            plan.spec, proposer_for_spec(plan.spec),
+            baseline_metric=plan.baseline_metric,
+            baseline_name=plan.anchor.algorithm if plan.anchor else "",
+            literature_status=plan.anchor.status if plan.anchor else "unassessed",
+        )
+        print(json.dumps(out.to_dict(), indent=2))
 
 
 if __name__ == "__main__":
